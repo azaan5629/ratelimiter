@@ -57,6 +57,13 @@ public class RateLimitingService {
             return false;
         }
 
+        // New explicit rate per minute check
+        if (isRateLimitPerMinuteExceeded(apiKey)) {
+            logger.info("Request denied: rate per minute exceeded. apiKey='{}', rateLimitPerMinute={}", apiKeyValue, apiKey.getRateLimitPerMinute());
+            recordRequest(apiKeyValue, endpoint, ipAddress, false);
+            return false;
+        }
+
         RateLimitAlgorithm algorithm = apiKey.getRateLimitAlgorithm();
         RateLimitingStrategy strategy = strategyFactory.getStrategy(algorithm);
         boolean allowed = strategy.isAllowed(apiKeyValue, endpoint, ipAddress);
@@ -66,6 +73,17 @@ public class RateLimitingService {
         recordRequest(apiKeyValue, endpoint, ipAddress, allowed);
         return allowed;
     }
+
+
+    private boolean isRateLimitPerMinuteExceeded(APIKey apiKey) {
+        LocalDateTime oneMinuteAgo = LocalDateTime.now().minusMinutes(1);
+        long recentAllowedCount = requestLogRepository.findByApiKeyId(apiKey.getId()).stream()
+                .filter(log -> log.getWasAllowed() && log.getTimestamp().isAfter(oneMinuteAgo))
+                .count();
+
+        return recentAllowedCount >= apiKey.getRateLimitPerMinute();
+    }
+
 
     private boolean isIpBlocked(String ipAddress) {
         boolean blocked = blockedIpRepository.findByIpAddress(ipAddress)
